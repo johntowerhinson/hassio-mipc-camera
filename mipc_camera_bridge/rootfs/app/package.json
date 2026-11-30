@@ -1,0 +1,10 @@
+{
+  "name": "mipc-camera-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bridge for MIPC-firmware IP cameras (stream + PTZ + controls).",
+  "main": "bridge.js",
+  "scripts": {
+    "start": "node --openssl-legacy-provider bridge.js"
+  }
+}

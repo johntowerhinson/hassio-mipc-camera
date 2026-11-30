@@ -1,0 +1,29 @@
+configuration:
+  camera_host:
+    name: Camera IP address
+    description: >-
+      Leave blank to auto-discover the camera on your network. Set it (and give the
+      camera a DHCP reservation in your router) for the most reliable operation.
+  camera_user:
+    name: Username
+    description: The camera's web login username (usually "admin").
+  camera_password:
+    name: Password
+    description: The password you set for the camera during first-time setup.
+  profile:
+    name: Stream profile
+    description: "p0 = main (highest resolution), p1 = sub, p2 = low."
+  fps:
+    name: Target frame rate
+    description: >-
+      Frames per second to request. These cameras cap at roughly 4-6 fps over this
+      protocol, so values above that have little effect.
+  ptz_steps:
+    name: Pan/tilt steps per press
+    description: How far the camera moves for a single pan/tilt command.
+  ptz_speed:
+    name: Pan/tilt speed
+    description: Movement speed (1-10).
+  http_port:
+    name: HTTP port
+    description: Port the bridge serves the stream and control API on.

@@ -1,0 +1,8 @@
+node_modules/
+*.log
+secret.txt
+*.h264
+*.jpg
+*.mp4
+*.ts
+.DS_Store

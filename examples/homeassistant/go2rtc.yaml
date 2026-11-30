@@ -1,0 +1,13 @@
+# Home Assistant built-in go2rtc stream for the MIPC Camera Bridge add-on.
+#
+# 1) Save this file as /config/go2rtc.yaml
+# 2) In configuration.yaml, point go2rtc at it:
+#
+#      go2rtc:
+#        config: /config/go2rtc.yaml
+#
+# "homeassistant.local" is the Home Assistant host; replace with your HA host IP
+# if that name does not resolve for you. 8099 is the add-on's HTTP port.
+
+streams:
+  mipc_camera: ffmpeg:http://homeassistant.local:8099/stream.ts#video=copy

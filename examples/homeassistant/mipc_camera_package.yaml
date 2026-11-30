@@ -1,0 +1,145 @@
+# Home Assistant package for the MIPC Camera Bridge add-on.
+#
+# 1) Save as /config/packages/mipc_camera.yaml
+# 2) Enable packages in configuration.yaml (if not already):
+#
+#      homeassistant:
+#        packages: !include_dir_named packages
+#
+# 3) Replace BRIDGE with your Home Assistant host (homeassistant.local works for
+#    most setups; otherwise use your HA host IP). 8099 is the add-on HTTP port.
+# 4) Reload YAML configuration (or restart Home Assistant).
+
+camera:
+  - platform: generic
+    name: MIPC Camera
+    still_image_url: "http://homeassistant.local:8099/snapshot.jpg"
+    stream_source: "rtsp://127.0.0.1:8554/mipc_camera"   # served by HA's built-in go2rtc
+    verify_ssl: false
+
+rest_command:
+  mipc_ptz:
+    url: "http://homeassistant.local:8099/ptz?dir={{ dir }}"
+    method: GET
+  mipc_nightvision:
+    url: "http://homeassistant.local:8099/nightvision?mode={{ mode }}"
+    method: GET
+  mipc_image:
+    url: "http://homeassistant.local:8099/image?{{ param }}={{ value }}"
+    method: GET
+  mipc_flip:
+    url: "http://homeassistant.local:8099/flip?on={{ on }}"
+    method: GET
+  mipc_motion:
+    url: "http://homeassistant.local:8099/motion?level={{ level }}&night={{ night }}"
+    method: GET
+  mipc_reboot:
+    url: "http://homeassistant.local:8099/reboot"
+    method: GET
+
+sensor:
+  - platform: rest
+    name: MIPC Camera State
+    unique_id: mipc_camera_state
+    resource: "http://homeassistant.local:8099/state"
+    scan_interval: 30
+    value_template: "{{ value_json.frames }}"
+    json_attributes:
+      - night_vision
+      - brightness
+      - contrast
+      - color_saturation
+      - sharpness
+      - flip
+      - motion_level
+      - motion_level_night
+
+template:
+  - select:
+      - name: MIPC Night Vision
+        unique_id: mipc_night_vision
+        state: "{{ state_attr('sensor.mipc_camera_state','night_vision') }}"
+        options: "{{ ['day','night','auto'] }}"
+        select_option:
+          - service: rest_command.mipc_nightvision
+            data: { mode: "{{ option }}" }
+          - delay: "00:00:01"
+          - service: homeassistant.update_entity
+            target: { entity_id: sensor.mipc_camera_state }
+
+  - number:
+      - name: MIPC Brightness
+        unique_id: mipc_brightness
+        min: 0
+        max: 100
+        step: 1
+        state: "{{ state_attr('sensor.mipc_camera_state','brightness') }}"
+        set_value:
+          - service: rest_command.mipc_image
+            data: { param: "brightness", value: "{{ value | int }}" }
+      - name: MIPC Contrast
+        unique_id: mipc_contrast
+        min: 0
+        max: 100
+        step: 1
+        state: "{{ state_attr('sensor.mipc_camera_state','contrast') }}"
+        set_value:
+          - service: rest_command.mipc_image
+            data: { param: "contrast", value: "{{ value | int }}" }
+      - name: MIPC Saturation
+        unique_id: mipc_saturation
+        min: 0
+        max: 100
+        step: 1
+        state: "{{ state_attr('sensor.mipc_camera_state','color_saturation') }}"
+        set_value:
+          - service: rest_command.mipc_image
+            data: { param: "color_saturation", value: "{{ value | int }}" }
+      - name: MIPC Sharpness
+        unique_id: mipc_sharpness
+        min: 0
+        max: 15
+        step: 1
+        state: "{{ state_attr('sensor.mipc_camera_state','sharpness') }}"
+        set_value:
+          - service: rest_command.mipc_image
+            data: { param: "sharpness", value: "{{ value | int }}" }
+      - name: MIPC Motion Sensitivity
+        unique_id: mipc_motion_sensitivity
+        min: 0
+        max: 100
+        step: 1
+        state: "{{ state_attr('sensor.mipc_camera_state','motion_level') }}"
+        set_value:
+          - service: rest_command.mipc_motion
+            data:
+              level: "{{ value | int }}"
+              night: "{{ state_attr('sensor.mipc_camera_state','motion_level_night') | int }}"
+
+  - switch:
+      - name: MIPC Flip Image
+        unique_id: mipc_flip
+        state: "{{ state_attr('sensor.mipc_camera_state','flip') | int == 1 }}"
+        turn_on:
+          - service: rest_command.mipc_flip
+            data: { on: 1 }
+        turn_off:
+          - service: rest_command.mipc_flip
+            data: { on: 0 }
+
+  - button:
+      - name: MIPC Pan Left
+        unique_id: mipc_pan_left
+        press: [ { service: rest_command.mipc_ptz, data: { dir: left } } ]
+      - name: MIPC Pan Right
+        unique_id: mipc_pan_right
+        press: [ { service: rest_command.mipc_ptz, data: { dir: right } } ]
+      - name: MIPC Tilt Up
+        unique_id: mipc_tilt_up
+        press: [ { service: rest_command.mipc_ptz, data: { dir: up } } ]
+      - name: MIPC Tilt Down
+        unique_id: mipc_tilt_down
+        press: [ { service: rest_command.mipc_ptz, data: { dir: down } } ]
+      - name: MIPC Reboot
+        unique_id: mipc_reboot
+        press: [ { service: rest_command.mipc_reboot } ]
