@@ -8,6 +8,7 @@ const { spawn } = require('child_process');
 const { URL } = require('url');
 const { MipcClient } = require('./lib/mipc.js');
 const { FrameSource } = require('./lib/streamer.js');
+const { startMqtt } = require('./lib/mqtt_discovery.js');
 
 const CFG = {
   host: (process.env.CAM_HOST || '').trim(),       // empty => auto-discover
@@ -19,6 +20,10 @@ const CFG = {
   ptzSpeed: parseInt(process.env.PTZ_SPEED || '1', 10),
   httpPort: parseInt(process.env.HTTP_PORT || '8099', 10),
   ffmpeg: process.env.FFMPEG_BIN || 'ffmpeg',
+  mqttUrl: (process.env.MQTT_URL || '').trim(),       // e.g. mqtt://core-mosquitto:1883
+  mqttUser: process.env.MQTT_USER || '',
+  mqttPass: process.env.MQTT_PASS || '',
+  mqttSnapMs: parseInt(process.env.MQTT_SNAPSHOT_MS || '2000', 10),
 };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -122,6 +127,21 @@ async function main() {
 
   src.start(feed);
   setInterval(() => log('frames', src.frameCount, 'tsClients', tsClients.size, 'errs', src.errCount), 60000);
+
+  // MQTT discovery -> Home Assistant device with camera + control entities
+  if (CFG.mqttUrl) {
+    try {
+      const probe = await probeCamera(CFG.host).catch(() => null);
+      startMqtt({
+        url: CFG.mqttUrl, username: CFG.mqttUser, password: CFG.mqttPass,
+        sn, nick: (probe && probe.nick) || 'MIPC Camera', ctrl, src, frameToJpeg, snapshotMs: CFG.mqttSnapMs,
+        ptzSteps: CFG.ptzSteps, ptzSpeed: CFG.ptzSpeed, log,
+      });
+      log('MQTT discovery enabled ->', CFG.mqttUrl);
+    } catch (e) { log('MQTT setup failed:', e.message); }
+  } else {
+    log('MQTT not configured - control entities disabled (stream + HTTP API still available).');
+  }
 
   http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');

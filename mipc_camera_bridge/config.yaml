@@ -1,5 +1,5 @@
 name: MIPC IP Camera Bridge
-version: "1.0.0"
+version: "1.1.0"
 slug: mipc_camera_bridge
 description: >-
   Use MIPC-firmware pan/tilt IP cameras without the cloud app: live H.264 stream,
@@ -14,6 +14,9 @@ boot: auto
 init: false
 # host_network lets the add-on reach cameras on your LAN and auto-discover them.
 host_network: true
+# Auto-wire the Mosquitto broker so controls appear as a device via MQTT discovery.
+services:
+  - mqtt:want
 options:
   camera_host: ""
   camera_user: "admin"
@@ -23,6 +26,7 @@ options:
   ptz_steps: 4
   ptz_speed: 1
   http_port: 8099
+  mqtt_snapshot_interval: 2
 schema:
   camera_host: "str?"
   camera_user: "str"
@@ -32,3 +36,4 @@ schema:
   ptz_steps: "int(1,30)"
   ptz_speed: "int(1,10)"
   http_port: "port"
+  mqtt_snapshot_interval: "int(1,30)"

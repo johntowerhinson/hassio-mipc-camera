@@ -27,3 +27,9 @@ configuration:
   http_port:
     name: HTTP port
     description: Port the bridge serves the stream and control API on.
+  mqtt_snapshot_interval:
+    name: Camera snapshot interval (seconds)
+    description: >-
+      How often the device's camera image updates over MQTT. Lower is more
+      live but uses more bandwidth. For smooth full-rate video, add a Generic
+      Camera pointing at the stream instead.

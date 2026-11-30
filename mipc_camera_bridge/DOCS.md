@@ -35,12 +35,26 @@ endpoints, it should work. Tested against a GrainMedia GM8135 pan/tilt model.
    and `bridge on :8099`.
 5. Verify in a browser: `http://<HA-host-ip>:8099/snapshot.jpg` shows the camera.
 
-## Add the camera + stream to Home Assistant
+## The camera + controls in Home Assistant
 
-The add-on serves an MPEG-TS stream that Home Assistant's built-in **go2rtc** turns
-into a camera entity. See the `examples/homeassistant/` folder in the repository for
-ready-to-use `go2rtc.yaml` and a package that defines the camera plus every control
-entity (night vision select, image sliders, flip switch, pan/tilt + reboot buttons).
+If you have the **Mosquitto broker** add-on installed, this add-on uses **MQTT
+discovery**: on start it creates one **device** in Home Assistant with everything
+grouped under it — the camera, pan/tilt buttons, night-vision select, image sliders,
+flip switch, motion-sensitivity slider and a reboot button. Nothing to configure;
+the device appears automatically under **Settings → Devices & Services → MQTT**.
+
+The device's camera image updates every `mqtt_snapshot_interval` seconds. For
+**smooth, full-rate live video**, add a **Generic Camera** (Settings → Devices &
+Services → Add Integration → Generic Camera) with:
+
+- Still Image URL: `http://<HA-host-ip>:8099/snapshot.jpg`
+- Stream Source URL: `http://<HA-host-ip>:8099/stream.ts`
+
+(You can also drive the stream through Home Assistant's built-in go2rtc — see
+`examples/homeassistant/` in the repository.)
+
+No MQTT broker? The add-on still serves the stream and the HTTP control API; you can
+wire controls with the YAML package in `examples/homeassistant/`.
 
 ## HTTP API
 
