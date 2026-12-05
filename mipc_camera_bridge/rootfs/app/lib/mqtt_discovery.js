@@ -84,15 +84,28 @@ function startMqtt(opts) {
     }
   }
 
+  // Last known value of every field. The camera sometimes answers with a partial
+  // config; publishing that would leave keys out of the state JSON and make every
+  // entity template fail, so missing fields keep their previous value instead.
+  let lastState = {};
+
   async function publishState() {
     try {
       const [img, misc, alert] = await Promise.all([ctrl.getImaging(), ctrl.getMisc(), ctrl.getAlert()]);
-      const st = {
-        night_vision: img.conf.mode, brightness: img.conf.brightness, contrast: img.conf.contrast,
-        color_saturation: img.conf.color_saturation, sharpness: img.conf.sharpness,
-        flip: (misc.info || {}).flip, motion_level: alert.motion_level, frames: src.frameCount,
+      const conf = (img && img.conf) || {};
+      const fresh = {
+        night_vision: conf.mode, brightness: conf.brightness, contrast: conf.contrast,
+        color_saturation: conf.color_saturation, sharpness: conf.sharpness,
+        flip: ((misc && misc.info) || {}).flip, motion_level: (alert || {}).motion_level, frames: src.frameCount,
       };
-      client.publish(stateT, JSON.stringify(st), { retain: true });
+      for (const k of Object.keys(fresh)) if (fresh[k] === undefined) delete fresh[k];
+      lastState = Object.assign({}, lastState, fresh);
+      const required = ['night_vision', 'brightness', 'contrast', 'color_saturation', 'sharpness', 'flip', 'motion_level'];
+      if (required.some((k) => lastState[k] === undefined)) {
+        log('mqtt state incomplete, not publishing yet');
+        return;
+      }
+      client.publish(stateT, JSON.stringify(lastState), { retain: true });
     } catch (e) { log('mqtt state err', e.message); }
   }
 

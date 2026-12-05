@@ -1,5 +1,5 @@
 name: MIPC IP Camera Bridge
-version: "1.1.0"
+version: "1.1.1"
 slug: mipc_camera_bridge
 description: >-
   Use MIPC-firmware pan/tilt IP cameras without the cloud app: live H.264 stream,

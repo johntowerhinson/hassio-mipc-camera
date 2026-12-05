@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1
+
+- Fix: a partial reply from the camera no longer publishes a state message with
+  missing fields. Missing values keep their last known value, which stops the
+  flood of "dict object has no attribute" template warnings in the HA log.
+
 ## 1.1.0
 
 - **MQTT discovery**: the camera now appears in Home Assistant as a single
