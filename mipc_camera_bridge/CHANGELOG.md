@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0
+
+- **New: MIPC Camera integration** (in this repository, installable with HACS).
+  It gives Home Assistant one proper camera device with the **live video stream**
+  and every control in one place: pan/tilt, night vision, image settings, flip,
+  motion sensitivity (day and night) and reboot.
+- New option `mqtt_discovery` (default on). Turn it off when you use the
+  integration; the old MQTT device is then removed so nothing is duplicated.
+- The add-on no longer stops when the camera is unreachable. It keeps the HTTP
+  API up, reports the camera as offline, and retries every minute.
+- The last camera found is remembered, so restarts reconnect immediately instead
+  of scanning the network.
+- New `/info` endpoint (bridge version, connection status, camera serial).
+  `/state` now also reports night-time motion sensitivity and never returns
+  partial settings.
+
 ## 1.1.1
 
 - Fix: a partial reply from the camera no longer publishes a state message with

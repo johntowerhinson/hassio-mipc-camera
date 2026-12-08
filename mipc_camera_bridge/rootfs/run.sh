@@ -10,15 +10,20 @@ export PTZ_STEPS="$(bashio::config 'ptz_steps')"
 export PTZ_SPEED="$(bashio::config 'ptz_speed')"
 export HTTP_PORT="$(bashio::config 'http_port')"
 export MQTT_SNAPSHOT_MS="$(( $(bashio::config 'mqtt_snapshot_interval') * 1000 ))"
+export MQTT_DISCOVERY="$(bashio::config 'mqtt_discovery')"
 
-# Auto-wire the Mosquitto broker if it is installed, so controls appear as a device.
+# Auto-wire the Mosquitto broker if it is installed (used for the optional MQTT device).
 if bashio::services.available 'mqtt'; then
   export MQTT_URL="mqtt://$(bashio::services 'mqtt' 'host'):$(bashio::services 'mqtt' 'port')"
   export MQTT_USER="$(bashio::services 'mqtt' 'username')"
   export MQTT_PASS="$(bashio::services 'mqtt' 'password')"
-  bashio::log.info "MQTT broker found - control entities will appear as a Home Assistant device."
+  if bashio::config.true 'mqtt_discovery'; then
+    bashio::log.info "MQTT broker found - creating the camera device over MQTT discovery."
+  else
+    bashio::log.info "mqtt_discovery is off - any old MQTT device will be removed. Use the MIPC Camera integration."
+  fi
 else
-  bashio::log.warning "No MQTT broker available. Install the Mosquitto broker add-on to get the control entities as a device."
+  bashio::log.info "No MQTT broker - use the MIPC Camera integration for the Home Assistant device."
 fi
 
 if bashio::config.is_empty 'camera_host'; then

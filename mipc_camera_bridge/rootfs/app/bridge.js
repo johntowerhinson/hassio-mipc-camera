@@ -3,12 +3,18 @@
 // H.264 MPEG-TS stream + JPEG snapshots, and exposes pan/tilt, night vision,
 // image and motion-sensitivity controls over a simple HTTP API.
 const http = require('http');
+const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
 const { URL } = require('url');
 const { MipcClient } = require('./lib/mipc.js');
 const { FrameSource } = require('./lib/streamer.js');
-const { startMqtt } = require('./lib/mqtt_discovery.js');
+const { startMqtt, clearMqtt } = require('./lib/mqtt_discovery.js');
+
+const VERSION = '1.2.0';
+// Last camera we connected to, kept in the add-on's persistent /data folder so a
+// restart reconnects straight away (and /info can report it while it is offline).
+const SAVED_FILE = process.env.SAVED_CAMERA_FILE || '/data/camera.json';
 
 const CFG = {
   host: (process.env.CAM_HOST || '').trim(),       // empty => auto-discover
@@ -24,6 +30,8 @@ const CFG = {
   mqttUser: process.env.MQTT_USER || '',
   mqttPass: process.env.MQTT_PASS || '',
   mqttSnapMs: parseInt(process.env.MQTT_SNAPSHOT_MS || '2000', 10),
+  mqttDiscovery: (process.env.MQTT_DISCOVERY || 'true') !== 'false',
+  retryMs: parseInt(process.env.RETRY_MS || '60000', 10),
 };
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -102,51 +110,95 @@ async function resolveSn(host) {
   return info.data.sn;
 }
 
-async function main() {
-  if (!CFG.pass) { log('ERROR: camera password not set'); process.exit(1); }
+function loadSaved() {
+  try { return JSON.parse(fs.readFileSync(SAVED_FILE, 'utf8')) || {}; } catch { return {}; }
+}
+function saveCamera(c) {
+  try { fs.writeFileSync(SAVED_FILE, JSON.stringify(c)); } catch (e) { log('could not save camera info:', e.message); }
+}
 
-  if (!CFG.host) {
-    const found = await discover();
-    if (!found.length) { log('ERROR: no MIPC camera found on the network. Set the camera IP in the add-on options.'); process.exit(1); }
-    if (found.length > 1) log('found', found.length, 'cameras:', found.map(f => f.ip).join(', ') + ' - using the first. Set a specific IP to choose.');
-    CFG.host = found[0].ip;
-    log('discovered camera at', CFG.host, found[0].nick ? '(' + found[0].nick + ')' : '');
+// Connection state, reported by /info. status: starting | searching | connecting | online
+const cam = { status: 'starting', host: '', sn: '', nick: '', error: '', src: null, ctrl: null, ctrlReady: null };
+let saved = loadSaved();
+if (saved.sn) { cam.sn = saved.sn; cam.nick = saved.nick || ''; }
+
+async function withCtrl(fn) {
+  if (cam.status !== 'online') { const e = new Error('camera not connected'); e.offline = true; throw e; }
+  if (!(await cam.ctrlReady)) {
+    cam.ctrlReady = cam.ctrl.login().then(() => true).catch(() => false);
+    if (!(await cam.ctrlReady)) throw new Error('camera login failed');
   }
+  try { return await fn(); } catch (e) { cam.ctrlReady = cam.ctrl.login().then(() => true).catch(() => false); throw e; }
+}
 
-  const sn = await resolveSn(CFG.host);
-  log('camera', CFG.host, 'ready. profile', CFG.profile, 'fps', CFG.fps, '- TIP: give it a DHCP reservation so the IP never changes.');
-  startFfmpeg();
+// Last known value of every setting; the camera sometimes answers with a partial config.
+let lastState = {};
+async function readState() {
+  const [img, misc, alert] = await withCtrl(() => Promise.all([cam.ctrl.getImaging(), cam.ctrl.getMisc(), cam.ctrl.getAlert()]));
+  const conf = (img && img.conf) || {};
+  const fresh = {
+    night_vision: conf.mode, brightness: conf.brightness, contrast: conf.contrast,
+    color_saturation: conf.color_saturation, sharpness: conf.sharpness,
+    flip: ((misc && misc.info) || {}).flip, motion_level: (alert || {}).motion_level,
+    motion_level_night: (alert || {}).motion_level_night,
+  };
+  for (const k of Object.keys(fresh)) if (fresh[k] === undefined) delete fresh[k];
+  lastState = Object.assign({}, lastState, fresh);
+  return Object.assign({}, lastState, { frames: cam.src ? cam.src.frameCount : 0 });
+}
 
-  const src = new FrameSource({ host: CFG.host, user: CFG.user, password: CFG.pass, sn, profile: CFG.profile });
-  const ctrl = new MipcClient({ host: CFG.host, user: CFG.user, password: CFG.pass, sn });
-  let ctrlReady = ctrl.login().then(() => true).catch(() => false);
-  async function withCtrl(fn) {
-    if (!(await ctrlReady)) { ctrlReady = ctrl.login().then(() => true).catch(() => false); if (!(await ctrlReady)) throw new Error('camera login failed'); }
-    try { return await fn(); } catch (e) { ctrlReady = ctrl.login().then(() => true).catch(() => false); throw e; }
+// Find the camera: configured IP, else the last one we used, else scan the LAN.
+async function locateCamera() {
+  if (CFG.host) return { ip: CFG.host, nick: '' };
+  if (saved.host) {
+    const p = await probeCamera(saved.host);
+    if (p) { log('found the saved camera at', saved.host); return p; }
   }
+  cam.status = 'searching';
+  const found = await discover();
+  if (!found.length) return null;
+  if (found.length > 1) log('found', found.length, 'cameras:', found.map(f => f.ip).join(', ') + ' - using the first. Set a specific IP to choose.');
+  return found[0];
+}
 
-  src.start(feed);
-  setInterval(() => log('frames', src.frameCount, 'tsClients', tsClients.size, 'errs', src.errCount), 60000);
-
-  // MQTT discovery -> Home Assistant device with camera + control entities
-  if (CFG.mqttUrl) {
+async function connectCamera() {
+  for (;;) {
     try {
-      const probe = await probeCamera(CFG.host).catch(() => null);
-      startMqtt({
-        url: CFG.mqttUrl, username: CFG.mqttUser, password: CFG.mqttPass,
-        sn, nick: (probe && probe.nick) || 'MIPC Camera', ctrl, src, frameToJpeg, snapshotMs: CFG.mqttSnapMs,
-        ptzSteps: CFG.ptzSteps, ptzSpeed: CFG.ptzSpeed, log,
-      });
-      log('MQTT discovery enabled ->', CFG.mqttUrl);
-    } catch (e) { log('MQTT setup failed:', e.message); }
-  } else {
-    log('MQTT not configured - control entities disabled (stream + HTTP API still available).');
+      const where = await locateCamera();
+      if (!where) throw new Error('no MIPC camera found on the network (is it powered and on Wi-Fi?). Set the camera IP in the add-on options if it is on another subnet.');
+      cam.status = 'connecting'; cam.host = where.ip;
+      const sn = await resolveSn(where.ip);
+      const probe = where.nick ? where : await probeCamera(where.ip).catch(() => null);
+      cam.sn = sn; cam.nick = (probe && probe.nick) || cam.nick || '';
+      saved = { host: where.ip, sn, nick: cam.nick }; saveCamera(saved);
+      return;
+    } catch (e) {
+      cam.status = 'searching'; cam.error = e.message;
+      log('camera not available:', e.message, '- retrying in', Math.round(CFG.retryMs / 1000) + 's');
+      await new Promise(r => setTimeout(r, CFG.retryMs));
+    }
   }
+}
 
+function startHttp() {
+  const needCam = (res) => {
+    res.writeHead(503, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'camera not connected', status: cam.status }));
+  };
   http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
     try {
-      if (u.pathname === '/healthz') { res.end('ok frames=' + src.frameCount); return; }
+      if (u.pathname === '/healthz') { res.end('ok status=' + cam.status + ' frames=' + (cam.src ? cam.src.frameCount : 0)); return; }
+      if (u.pathname === '/info') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          version: VERSION, status: cam.status, error: cam.status === 'online' ? '' : cam.error,
+          host: cam.host || saved.host || '', sn: cam.sn, nick: cam.nick,
+          profile: CFG.profile, fps: CFG.fps, mqtt_discovery: CFG.mqttDiscovery && !!CFG.mqttUrl,
+        })); return;
+      }
+      if (cam.status !== 'online') { needCam(res); return; }
+      const { src, ctrl } = cam;
       if (u.pathname === '/stream.ts') {
         res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store', 'Connection': 'keep-alive' });
         tsClients.add(res); req.on('close', () => tsClients.delete(res)); return;
@@ -189,17 +241,50 @@ async function main() {
       }
       if (u.pathname === '/reboot') { await withCtrl(() => ctrl.reboot()); res.end('rebooting'); return; }
       if (u.pathname === '/state') {
-        const [img, misc, alert] = await withCtrl(() => Promise.all([ctrl.getImaging(), ctrl.getMisc(), ctrl.getAlert()]));
+        const st = await readState();
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
-          night_vision: img.conf.mode, brightness: img.conf.brightness, contrast: img.conf.contrast,
-          color_saturation: img.conf.color_saturation, sharpness: img.conf.sharpness,
-          flip: (misc.info || {}).flip, motion_level: alert.motion_level, motion_level_night: alert.motion_level_night,
-          frames: src.frameCount,
-        })); return;
+        res.end(JSON.stringify(st)); return;
       }
       res.writeHead(404); res.end('not found');
-    } catch (e) { res.writeHead(500); res.end('err: ' + e.message); }
-  }).listen(CFG.httpPort, () => log('bridge on :' + CFG.httpPort + '  stream=/stream.ts  snapshot=/snapshot.jpg'));
+    } catch (e) {
+      if (e.offline) { needCam(res); return; }
+      res.writeHead(500); res.end('err: ' + e.message);
+    }
+  }).listen(CFG.httpPort, () => log('bridge on :' + CFG.httpPort + '  stream=/stream.ts  snapshot=/snapshot.jpg  info=/info'));
+}
+
+async function main() {
+  if (!CFG.pass) { log('ERROR: camera password not set'); process.exit(1); }
+
+  // Serve the API right away so Home Assistant can see the bridge even while the camera is offline.
+  startHttp();
+  await connectCamera();
+  log('camera', cam.host, 'ready. profile', CFG.profile, 'fps', CFG.fps, '- TIP: give it a DHCP reservation so the IP never changes.');
+  startFfmpeg();
+
+  cam.src = new FrameSource({ host: cam.host, user: CFG.user, password: CFG.pass, sn: cam.sn, profile: CFG.profile });
+  cam.ctrl = new MipcClient({ host: cam.host, user: CFG.user, password: CFG.pass, sn: cam.sn });
+  cam.ctrlReady = cam.ctrl.login().then(() => true).catch(() => false);
+  cam.status = 'online'; cam.error = '';
+
+  cam.src.start(feed);
+  setInterval(() => log('frames', cam.src.frameCount, 'tsClients', tsClients.size, 'errs', cam.src.errCount), 60000);
+
+  if (!CFG.mqttUrl) {
+    log('MQTT not configured - using the HTTP API only (the MIPC Camera integration or your own YAML).');
+  } else if (!CFG.mqttDiscovery) {
+    // Remove any device an earlier version created over MQTT, so it is not duplicated
+    // by the MIPC Camera integration.
+    clearMqtt({ url: CFG.mqttUrl, username: CFG.mqttUser, password: CFG.mqttPass, sn: cam.sn, log });
+  } else {
+    try {
+      startMqtt({
+        url: CFG.mqttUrl, username: CFG.mqttUser, password: CFG.mqttPass, version: VERSION,
+        sn: cam.sn, nick: cam.nick || 'MIPC Camera', ctrl: cam.ctrl, src: cam.src, frameToJpeg, snapshotMs: CFG.mqttSnapMs,
+        ptzSteps: CFG.ptzSteps, ptzSpeed: CFG.ptzSpeed, log,
+      });
+      log('MQTT discovery enabled ->', CFG.mqttUrl);
+    } catch (e) { log('MQTT setup failed:', e.message); }
+  }
 }
 main().catch(e => { log('FATAL', e.message); process.exit(1); });

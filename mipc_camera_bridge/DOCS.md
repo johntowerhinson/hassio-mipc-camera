@@ -37,24 +37,27 @@ endpoints, it should work. Tested against a GrainMedia GM8135 pan/tilt model.
 
 ## The camera + controls in Home Assistant
 
-If you have the **Mosquitto broker** add-on installed, this add-on uses **MQTT
-discovery**: on start it creates one **device** in Home Assistant with everything
-grouped under it — the camera, pan/tilt buttons, night-vision select, image sliders,
-flip switch, motion-sensitivity slider and a reboot button. Nothing to configure;
-the device appears automatically under **Settings → Devices & Services → MQTT**.
+**Recommended: the MIPC Camera integration** (included in this repository). It
+creates one camera device with the **live video stream** and every control:
+pan/tilt, night vision, brightness/contrast/saturation/sharpness, flip, motion
+sensitivity (day and night), reboot, plus a connection-status sensor that shows
+why the camera is unavailable when it is offline.
 
-The device's camera image updates every `mqtt_snapshot_interval` seconds. For
-**smooth, full-rate live video**, add a **Generic Camera** (Settings → Devices &
-Services → Add Integration → Generic Camera) with:
+1. Install it with HACS (custom repository, type *Integration*) or copy
+   `custom_components/mipc_camera` into `config/custom_components`, then restart
+   Home Assistant.
+2. **Settings → Devices & Services → Add Integration → MIPC Camera.** On Home
+   Assistant OS keep host `127.0.0.1` and port `8099` (the add-on's HTTP port).
+3. Turn the add-on option **Create MQTT device** off. The old MQTT device is
+   removed the next time the add-on connects to the camera.
 
-- Still Image URL: `http://<HA-host-ip>:8099/snapshot.jpg`
-- Stream Source URL: `http://<HA-host-ip>:8099/stream.ts`
+**Alternative: MQTT device.** With the Mosquitto broker installed and **Create MQTT
+device** on, the add-on creates a device over MQTT discovery. MQTT cameras can only
+show still images, so that device's camera updates every `mqtt_snapshot_interval`
+seconds rather than showing live video.
 
-(You can also drive the stream through Home Assistant's built-in go2rtc — see
-`examples/homeassistant/` in the repository.)
-
-No MQTT broker? The add-on still serves the stream and the HTTP control API; you can
-wire controls with the YAML package in `examples/homeassistant/`.
+No MQTT broker and no integration? The add-on still serves the stream and the HTTP
+control API; you can wire controls with the YAML package in `examples/homeassistant/`.
 
 ## HTTP API
 
@@ -70,12 +73,15 @@ Base URL: `http://<HA-host-ip>:<http_port>` (default port `8099`).
 | `/flip?on=0\|1` | Flip image |
 | `/motion?level=&night=` | Motion sensitivity (0-100) |
 | `/reboot` | Reboot the camera |
-| `/state` | Current settings as JSON |
+| `/state` | Current settings as JSON (503 while the camera is offline) |
+| `/info` | Bridge version, connection status (`searching`/`connecting`/`online`), camera IP and serial |
 | `/healthz` | Liveness check |
 
 ## Behaviour & stability
 
-- Auto-discovers the camera if no IP is set.
+- Auto-discovers the camera if no IP is set, and remembers it for the next start.
+- Keeps running while the camera is offline (the API answers `503` and `/info`
+  shows the status) and retries every minute.
 - Keeps the session alive and re-authenticates automatically after camera reboots
   or network blips.
 - ffmpeg and the camera session restart themselves on failure.

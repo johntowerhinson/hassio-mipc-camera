@@ -1,0 +1,14 @@
+{
+  "domain": "mipc_camera",
+  "name": "MIPC Camera",
+  "codeowners": ["@johntowerhinson"],
+  "config_flow": true,
+  "dependencies": [],
+  "after_dependencies": ["stream"],
+  "documentation": "https://github.com/johntowerhinson/hassio-mipc-camera",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/johntowerhinson/hassio-mipc-camera/issues",
+  "requirements": [],
+  "version": "1.2.0"
+}

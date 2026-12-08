@@ -1,10 +1,32 @@
 // MQTT discovery: publishes one Home Assistant device with camera + control entities.
 const mqtt = require('mqtt');
 
-const SW = '1.1.0';
+// Every entity this module creates, as [component, object_id]. Used to publish and to clear.
+const ENTITIES = [
+  ['camera', 'cam'], ['select', 'night_vision'],
+  ['number', 'brightness'], ['number', 'contrast'], ['number', 'color_saturation'], ['number', 'sharpness'], ['number', 'motion_level'],
+  ['switch', 'flip'],
+  ['button', 'ptz_left'], ['button', 'ptz_right'], ['button', 'ptz_up'], ['button', 'ptz_down'], ['button', 'reboot'],
+  ['sensor', 'frames'],
+];
+const configTopic = (sn, component, obj) => 'homeassistant/' + component + '/mipc_' + sn + '/' + obj + '/config';
+
+// Remove the MQTT device (empty retained discovery payloads) and its retained state.
+function clearMqtt(opts) {
+  const { url, username, password, sn, log } = opts;
+  const base = 'mipc_camera/' + sn;
+  const client = mqtt.connect(url, { username: username || undefined, password: password || undefined, reconnectPeriod: 0 });
+  client.on('connect', () => {
+    const topics = ENTITIES.map(([c, o]) => configTopic(sn, c, o)).concat([base + '/state', base + '/availability', base + '/snapshot']);
+    let left = topics.length;
+    for (const t of topics) client.publish(t, '', { retain: true, qos: 1 }, () => { if (--left === 0) { client.end(); log('MQTT device removed (mqtt_discovery is off)'); } });
+  });
+  client.on('error', e => { log('mqtt clear error', e.message); client.end(); });
+}
 
 function startMqtt(opts) {
   const { url, username, password, sn, nick, ctrl, src, frameToJpeg, snapshotMs, log } = opts;
+  const SW = opts.version || '';
   const base = 'mipc_camera/' + sn;
   const avail = base + '/availability';
   const stateT = base + '/state';
@@ -78,7 +100,7 @@ function startMqtt(opts) {
 
   function publishDiscovery() {
     for (const [component, obj, cfg] of disc) {
-      const topic = 'homeassistant/' + component + '/mipc_' + sn + '/' + obj + '/config';
+      const topic = configTopic(sn, component, obj);
       const full = Object.assign({ unique_id: 'mipc_' + sn + '_' + obj, device, availability }, cfg);
       client.publish(topic, JSON.stringify(full), { retain: true, qos: 1 });
     }
@@ -147,4 +169,4 @@ function startMqtt(opts) {
   return client;
 }
 
-module.exports = { startMqtt };
+module.exports = { startMqtt, clearMqtt, ENTITIES };

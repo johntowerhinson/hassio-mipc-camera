@@ -1,7 +1,7 @@
 # MIPC Camera Add-ons for Home Assistant
 
-A Home Assistant add-on repository for using cheap **MIPC-firmware** pan/tilt IP
-cameras without their cloud app.
+A Home Assistant add-on and integration for using cheap **MIPC-firmware** pan/tilt
+IP cameras without their cloud app.
 
 ## Add-ons
 
@@ -21,16 +21,27 @@ No cloud, no companion app. Auto-discovers the camera on your network.
 > **Note:** these cameras cap at ~4-6 fps over this protocol — good for monitoring,
 > not buttery-smooth. See the add-on docs for details.
 
+### [MIPC Camera integration](./custom_components/mipc_camera)
+
+Turns the bridge into **one Home Assistant camera device** with everything in one
+place: the live video stream, snapshots, pan/tilt buttons, night vision, image
+settings, flip, motion sensitivity, reboot and a connection-status sensor.
+
 ## Installation
 
-In Home Assistant: **Settings → Add-ons → Add-on Store → ⋮ (top-right) →
-Repositories**, and add this repository's URL. Then install **MIPC IP Camera
-Bridge** and follow its documentation.
+1. **Add-on:** in Home Assistant go to **Settings → Add-ons → Add-on Store → ⋮
+   (top-right) → Repositories** and add this repository's URL. Install **MIPC IP
+   Camera Bridge**, set the camera password and start it.
+2. **Integration:** in HACS, add this repository as a custom repository of type
+   **Integration** and download **MIPC Camera** (or copy
+   `custom_components/mipc_camera` into your `config/custom_components`). Restart
+   Home Assistant, then **Settings → Devices & Services → Add Integration → MIPC
+   Camera**. On Home Assistant OS the defaults (`127.0.0.1`, port `8099`) work.
+3. In the add-on options, turn **Create MQTT device** off so the older MQTT device
+   is removed and not duplicated.
 
-## Home Assistant configuration
-
-Ready-to-use examples (camera entity, go2rtc stream, control entities) are in
-[`examples/homeassistant/`](./examples/homeassistant).
+Prefer YAML or MQTT? The add-on still works on its own: see the add-on
+documentation and [`examples/homeassistant/`](./examples/homeassistant).
 
 ## License
 

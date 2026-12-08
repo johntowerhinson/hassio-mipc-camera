@@ -31,5 +31,12 @@ configuration:
     name: Camera snapshot interval (seconds)
     description: >-
       How often the device's camera image updates over MQTT. Lower is more
-      live but uses more bandwidth. For smooth full-rate video, add a Generic
-      Camera pointing at the stream instead.
+      live but uses more bandwidth. Only used by the MQTT device; the MIPC Camera
+      integration shows the full live stream instead.
+  mqtt_discovery:
+    name: Create MQTT device
+    description: >-
+      Create the camera device over MQTT discovery (snapshot image + controls).
+      Turn this off when you use the MIPC Camera integration, which gives one
+      device with the live stream and all controls. Turning it off removes the
+      MQTT device.

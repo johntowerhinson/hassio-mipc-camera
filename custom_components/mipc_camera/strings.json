@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "MIPC Camera",
+        "description": "Connect to the MIPC IP Camera Bridge add-on. On Home Assistant OS keep 127.0.0.1; otherwise use the IP of the machine running the add-on.",
+        "data": {
+          "host": "Bridge host",
+          "port": "Bridge port",
+          "name": "Name"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the bridge. Check that the add-on is running and the host/port match its HTTP port option."
+    },
+    "abort": {
+      "already_configured": "This camera is already set up."
+    }
+  }
+}
